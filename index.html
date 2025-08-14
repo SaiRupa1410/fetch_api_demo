@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Fetch Users — Fetch API Demo</title>
+  <style>
+    :root{--bg:#f6f8fb;--card:#fff;--muted:#6b7280;--accent:#2563eb}
+    *{box-sizing:border-box}
+    body{font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial;line-height:1.4;margin:0;background:var(--bg);color:#0f172a;padding:24px}
+    header{display:flex;align-items:center;gap:12px;margin-bottom:18px}
+    h1{font-size:20px;margin:0}
+    #networkStatus{padding:8px 12px;border-radius:8px;font-size:13px}
+    #controls{display:flex;gap:8px;align-items:center;margin-bottom:12px}
+    button{background:var(--accent);color:#fff;border:none;padding:8px 12px;border-radius:8px;cursor:pointer}
+    button:disabled{opacity:.6;cursor:not-allowed}
+    #status{font-size:14px;color:var(--muted)}
+    .users-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px;margin-top:12px}
+    .user-card{background:var(--card);padding:14px;border-radius:10px;box-shadow:0 6px 18px rgba(16,24,40,0.06)}
+    .user-card h3{margin:0 0 8px 0;font-size:16px}
+    .muted{color:var(--muted);font-size:13px}
+    .small{font-size:13px}
+    .spinner{width:18px;height:18px;border-radius:50%;border:3px solid rgba(0,0,0,0.12);border-top-color:var(--accent);animation:spin 1s linear infinite;display:inline-block;vertical-align:middle;margin-right:8px}
+    @keyframes spin{to{transform:rotate(360deg)}}
+    .banner-online{background:#ecfccb;color:#365314}
+    .banner-offline{background:#fee2e2;color:#991b1b}
+    footer{margin-top:18px;font-size:13px;color:var(--muted)}
+    a.link{color:var(--accent);text-decoration:none}
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Fetch API — Users demo</h1>
+    <div id="networkStatus" aria-live="polite"></div>
+  </header>
+
+  <section id="controls">
+    <button id="reloadBtn">Reload users</button>
+    <div id="status" role="status" aria-live="polite"></div>
+  </section>
+
+  <main>
+    <div id="users" class="users-grid" aria-live="polite"></div>
+  </main>
+
+  <footer>
+    Tip: open DevTools → Network → Offline to test network error handling. Use Live Server or a local HTTP server for best results.
+  </footer>
+
+  <script>
+    const API_URL = 'https://jsonplaceholder.typicode.com/users';
+    const TIMEOUT_MS = 2000;
+
+
+    const usersEl = document.getElementById('users');
+    const statusEl = document.getElementById('status');
+    const reloadBtn = document.getElementById('reloadBtn');
+    const networkStatusEl = document.getElementById('networkStatus');
+
+    function escapeHtml(str){
+      if (str === null || str === undefined) return '';
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function formatAddress(addr){
+      if(!addr) return '';
+      const parts = [addr.street, addr.suite, addr.city, addr.zipcode].filter(Boolean);
+      return parts.join(', ');
+    }
+
+    function setStatus(text='', type=''){
+      if (!text){ statusEl.innerHTML = ''; return; }
+      let extra = '';
+      if (type === 'info') extra = '<span class="spinner" aria-hidden="true"></span>';
+      statusEl.innerHTML = extra + escapeHtml(text);
+    }
+
+    async function fetchUsers(){
+      usersEl.innerHTML = '';
+      setStatus('Loading users...', 'info');
+      reloadBtn.disabled = true;
+
+      const controller = new AbortController();
+      const signal = controller.signal;
+      const timeout = setTimeout(() => controller.abort(), TIMEOUT_MS);
+
+      try{
+        const resp = await fetch(API_URL, { signal });
+        clearTimeout(timeout);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status} - ${resp.statusText}`);
+        const users = await resp.json();
+        if (!Array.isArray(users) || users.length === 0){
+          setStatus('No users found', '');
+          return;
+        }
+        setStatus(`Loaded ${users.length} users.`, 'success');
+        users.forEach(user => {
+          const card = document.createElement('article');
+          card.className = 'user-card';
+          card.innerHTML = `
+            <h3>${escapeHtml(user.name)}</h3>
+            <p class="small"><strong>Email:</strong> <a class="link" href="mailto:${escapeHtml(user.email)}">${escapeHtml(user.email)}</a></p>
+            <p class="muted small"><strong>Address:</strong> ${escapeHtml(formatAddress(user.address))}</p>
+            <p class="small"><strong>Company:</strong> ${escapeHtml(user.company?.name || '')}</p>
+          `;
+          usersEl.appendChild(card);
+        });
+      }catch(err){
+        if (err.name === 'AbortError'){
+          setStatus('Request timed out. Please try again.', 'error');
+        } else {
+          setStatus('Error: ' + err.message, 'error');
+        }
+        console.error(err);
+      } finally{
+        clearTimeout(timeout);
+        reloadBtn.disabled = false;
+      }
+    }
+
+    function updateNetworkBanner(){
+      if (navigator.onLine){
+        networkStatusEl.className = 'banner-online';
+        networkStatusEl.textContent = 'You are online';
+      } else {
+        networkStatusEl.className = 'banner-offline';
+        networkStatusEl.textContent = 'You are offline — website may not load remote data';
+      }
+    }
+
+    window.addEventListener('online', () => { updateNetworkBanner(); setStatus('Back online — you can reload data.', 'success'); });
+    window.addEventListener('offline', () => { updateNetworkBanner(); setStatus('You are offline. Check your connection and try again.', 'error'); });
+
+    reloadBtn.addEventListener('click', fetchUsers);
+
+    document.addEventListener('DOMContentLoaded', () => {
+      updateNetworkBanner();
+      fetchUsers();
+    });
+  </script>
+</body>
+</html>
